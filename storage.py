@@ -94,10 +94,18 @@ def save_decision(trace: dict[str, Any]) -> None:
                   (trace["created_at"], "INFO", "decision_created", "Decision evaluated and audit trace persisted", json.dumps({"trace_id": trace["trace_id"], "decision": trace["decision"]})))
 
 
-def list_decisions(limit: int = 200) -> list[dict[str, Any]]:
+def list_decisions(limit: int = 200, *, awaiting_outcome: bool = False) -> list[dict[str, Any]]:
     with transaction() as c:
-        rows = c.execute("SELECT trace_id,created_at,subject,decision,confidence,latency_ms FROM decisions ORDER BY created_at DESC LIMIT ?", (max(1, min(int(limit), 1000)),)).fetchall()
-    return [dict(r) for r in rows]
+        rows = c.execute(
+            """SELECT trace_id, created_at, subject, decision, confidence, latency_ms
+               FROM decisions
+               WHERE NOT ? OR NOT EXISTS (
+                   SELECT 1 FROM outcomes WHERE outcomes.trace_id = decisions.trace_id
+               )
+               ORDER BY created_at DESC LIMIT ?""",
+            (awaiting_outcome, max(1, min(int(limit), 1000))),
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def get_decision(trace_id: str) -> dict[str, Any] | None:

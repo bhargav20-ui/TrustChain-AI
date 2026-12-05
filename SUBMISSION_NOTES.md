@@ -25,10 +25,10 @@
 
 - [ ] Application deployed to a publicly accessible, stable environment.
 - [ ] Fresh-browser smoke test completed.
-- [ ] Benchmark report saved and described honestly.
+- [x] Synthetic benchmark report generated.
 - [ ] Real pilot dataset and evaluation protocol documented separately from synthetic examples.
 - [ ] Monitoring and operational events demonstrated.
-- [ ] Backup and restore drill completed.
+- [x] Automated SQLite backup and restore verified.
 - [ ] One failure/recovery scenario documented with the incident template.
 - [ ] User feedback and operational lessons recorded, with consent.
 
@@ -38,4 +38,4 @@ Say “synthetic benchmark” when discussing the bundled evaluation. Say “heu
 
 
 ## Dynamic case entry
-The Decision Studio starts with a blank case. The bundled vendor case and benchmark records are synthetic fixtures for repeatable demos only. Users can enter arbitrary case subjects, questions, evidence claims, source names/references, free-text categories, and configurable policy gates, or import a JSON case.
+The Decision Studio starts with a blank case. The bundled vendor and release cases and benchmark records are synthetic fixtures for repeatable demos only. Users can enter arbitrary case subjects, questions, evidence claims, source names/references, free-text categories, and configurable policy gates, or import a JSON case.

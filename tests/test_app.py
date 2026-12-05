@@ -33,3 +33,11 @@ def test_release_demo_persists_review_and_replays(monkeypatch, tmp_path):
     app.sidebar.radio[0].set_value("Audit Explorer").run()
     next(button for button in app.button if button.label == "Replay saved decision").click().run()
     assert any("Replay matched" in message.value for message in app.success)
+
+    app.sidebar.radio[0].set_value("Outcome Learning").run()
+    next(widget for widget in app.selectbox if widget.label == "Verified actual outcome").set_value("REJECT")
+    next(button for button in app.button if button.label == "Record verified outcome and update learning").click().run()
+    assert not app.exception and not app.error
+    assert storage.list_decisions(awaiting_outcome=True) == []
+    assert storage.get_outcome(trace["trace_id"])["actual"] == "REJECT"
+    assert any("Verified outcome saved" in message.value for message in app.success)

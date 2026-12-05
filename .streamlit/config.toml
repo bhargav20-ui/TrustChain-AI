@@ -10,3 +10,11 @@ gatherUsageStats = false
 
 [client]
 showErrorDetails = "none"
+
+[theme]
+base = "light"
+primaryColor = "#15665A"
+backgroundColor = "#F7FAF9"
+secondaryBackgroundColor = "#EAF1EE"
+textColor = "#172B28"
+font = "sans serif"
