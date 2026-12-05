@@ -1,0 +1,111 @@
+{
+  "benchmark_name": "TrustChain AI synthetic acceptance benchmark",
+  "dataset_type": "synthetic demonstration data; not a real-world validation set",
+  "case_count": 8,
+  "decided_count": 4,
+  "review_count": 4,
+  "decision_coverage": 0.5,
+  "selective_accuracy": 1.0,
+  "precision_approve": 1.0,
+  "recall_approve": 1.0,
+  "true_approve": 2,
+  "true_reject": 2,
+  "false_positive": 0,
+  "false_negative": 0,
+  "mean_latency_ms": 0.176875,
+  "results": [
+    {
+      "case_id": "TC-B01-CLEAR-APPROVE",
+      "expected": "APPROVE",
+      "predicted": "APPROVE",
+      "confidence": 88.09,
+      "correct": true,
+      "review": false,
+      "review_reasons": [],
+      "latency_ms": 0.305
+    },
+    {
+      "case_id": "TC-B02-CLEAR-REJECT",
+      "expected": "REJECT",
+      "predicted": "REJECT",
+      "confidence": 89.37,
+      "correct": true,
+      "review": false,
+      "review_reasons": [],
+      "latency_ms": 0.481
+    },
+    {
+      "case_id": "TC-B03-CONFLICT",
+      "expected": "REVIEW",
+      "predicted": "REVIEW",
+      "confidence": 71.4,
+      "correct": null,
+      "review": true,
+      "review_reasons": [
+        "Conflicting evidence detected",
+        "Conflicting evidence requires human inspection"
+      ],
+      "latency_ms": 0.114
+    },
+    {
+      "case_id": "TC-B04-MISSING-CATEGORY",
+      "expected": "REVIEW",
+      "predicted": "REVIEW",
+      "confidence": 79.59,
+      "correct": null,
+      "review": true,
+      "review_reasons": [
+        "Missing required evidence categories: compliance"
+      ],
+      "latency_ms": 0.173
+    },
+    {
+      "case_id": "TC-B05-THIN-EVIDENCE",
+      "expected": "REVIEW",
+      "predicted": "REVIEW",
+      "confidence": 61.08,
+      "correct": null,
+      "review": true,
+      "review_reasons": [
+        "No counter-evidence supplied",
+        "Only 1 evidence item(s); policy requires at least 3",
+        "Missing required evidence categories: compliance, financial",
+        "Fewer than two independent directional sources supplied"
+      ],
+      "latency_ms": 0.042
+    },
+    {
+      "case_id": "TC-B06-CLEAR-APPROVE-2",
+      "expected": "APPROVE",
+      "predicted": "APPROVE",
+      "confidence": 92.74,
+      "correct": true,
+      "review": false,
+      "review_reasons": [],
+      "latency_ms": 0.127
+    },
+    {
+      "case_id": "TC-B07-CLEAR-REJECT-2",
+      "expected": "REJECT",
+      "predicted": "REJECT",
+      "confidence": 89.86,
+      "correct": true,
+      "review": false,
+      "review_reasons": [],
+      "latency_ms": 0.082
+    },
+    {
+      "case_id": "TC-B08-LOW-MARGIN",
+      "expected": "REVIEW",
+      "predicted": "REVIEW",
+      "confidence": 65.65,
+      "correct": null,
+      "review": true,
+      "review_reasons": [
+        "Decision margin 0.04 is below policy minimum 0.20"
+      ],
+      "latency_ms": 0.091
+    }
+  ],
+  "interpretation": "Accuracy is calculated only for non-REVIEW decisions. Decision coverage is reported separately so abstentions are not hidden."
+}

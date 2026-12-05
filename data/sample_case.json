@@ -1,0 +1,19 @@
+{
+  "subject": "Vendor onboarding · Case 104",
+  "question": "Should this vendor be approved for onboarding?",
+  "policy": {
+    "approval_threshold": 0.12,
+    "minimum_confidence": 62,
+    "minimum_decision_margin": 0.10,
+    "minimum_evidence_items": 3,
+    "require_counter_evidence": true,
+    "required_categories": ["identity", "compliance", "financial"],
+    "high_impact": false
+  },
+  "evidence": [
+    {"id":"E-01","claim":"Vendor legal identity and registration are verified","stance":"support","category":"identity","source":"Government registry API","source_type":"registry","source_ref":"demo://registry/vendor-104","reliability":0.96,"observed_at":"2026-12-04T09:30:00+05:30","collection_method":"API verification","notes":"Synthetic demo record."},
+    {"id":"E-02","claim":"Bank account ownership matches the registered business","stance":"support","category":"financial","source":"Bank verification provider","source_type":"bank verification","source_ref":"demo://bank/vendor-104","reliability":0.92,"observed_at":"2026-12-04T09:40:00+05:30","collection_method":"API verification","notes":"Synthetic demo record."},
+    {"id":"E-03","claim":"An unresolved compliance notice is associated with the vendor","stance":"oppose","category":"compliance","source":"Compliance screening feed","source_type":"screening","source_ref":"demo://compliance/vendor-104","reliability":0.95,"observed_at":"2026-12-04T10:00:00+05:30","collection_method":"Screening feed","notes":"Synthetic demo record; must be inspected by a human."},
+    {"id":"E-04","claim":"Vendor has a positive twelve-month delivery history","stance":"support","category":"operational","source":"Internal procurement records","source_type":"internal record","source_ref":"demo://procurement/vendor-104","reliability":0.82,"observed_at":"2026-12-04T10:15:00+05:30","collection_method":"Database query","notes":"Synthetic demo record."}
+  ]
+}
