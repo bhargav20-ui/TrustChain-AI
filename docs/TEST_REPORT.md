@@ -1,31 +1,21 @@
-# Build verification report
+# Verification report
 
-This report reflects checks performed while assembling this package. Re-run the commands below in the target environment before a hackathon submission or public deployment.
+Verified in the development workspace with Python 3.12 and the direct dependency versions in `requirements.txt`.
 
-## Verification performed
+| Check | Result |
+|---|---|
+| `python -m pytest -q` | 43 passed. One AnyIO plugin deprecation warning. |
+| `python -m compileall -q .` | Passed |
+| Streamlit AppTest | Six screens, saved sample, release blocker and audit replay |
+| Streamlit native HTTP smoke test | HTTP 200 and healthy SQLite schema |
+| Database recovery | Fault injection rolls back feedback and source updates. Retry learns once. Verified backup and restore preserve trace and feedback. |
+| Docker and public hosting | Docker engine and an authorized Python host were unavailable in this workspace. |
 
-- Python compilation: passed (`python -m compileall -q .`).
-- Unit / integration tests: **21 passed** (`python -m pytest -q`).
-- Synthetic benchmark: **8 cases** executed (`python scripts/run_evaluation.py`).
-- Binary decisions: 4 of 8 cases (50% decision coverage).
-- Selective accuracy: 4 of 4 binary decisions matched the synthetic expected labels (100% selective accuracy on this small synthetic set only).
-- SQLite health check: passed; all required tables present.
-- SQLite backup: created and verified with `PRAGMA integrity_check = ok`.
-
-The benchmark deliberately includes abstentions. Report decision coverage alongside selective accuracy. A high selective accuracy on a small synthetic subset is not evidence of real-world accuracy; the bundled sample data is not a representative validation set.
-
-## UI verification limitation
-
-The environment used to assemble this ZIP did not have Streamlit installed, and package-index access was unavailable, so the browser UI could not be launched here. `app.py` passed Python compilation, but the full Streamlit interaction flow still needs a local run after dependencies are installed.
-
-## Re-run
-
-```bash
-python -m pip install -r requirements.txt
-python -m compileall -q .
-python -m pytest -q
-python scripts/run_evaluation.py
-streamlit run app.py
-```
-
-The generated machine-readable benchmark output is written to `data/benchmark_report.json`.
+Regenerate the [benchmark report](../data/benchmark_report.json) with
+`python scripts/run_evaluation.py`. Nine synthetic cases yielded 100% three-label
+decision accuracy, 100% selective accuracy, 100% approve precision and recall,
+44.4% coverage, 55.6% review, zero false approvals and zero false rejections.
+Mean evaluation latency was approximately 0.148 ms in this run. Timing measures
+the engine in process and varies with hardware and load. The fixture labels
+test policy behavior. Real-world accuracy, adoption and operational reliability
+require a representative pilot.

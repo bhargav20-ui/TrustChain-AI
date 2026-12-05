@@ -6,14 +6,14 @@ TrustChain AI is an explainable, human-in-the-loop decision-support prototype. I
 
 This build also translates the FlytBase feedback discussed earlier into delivery priorities: deployment readiness, measurable evaluation, monitoring, failure recovery, and end-to-end operational ownership.
 
-> **Honest status:** This ZIP contains a runnable application, tests, a synthetic benchmark, deployment assets and operational documentation. It does not mean the application has already been publicly deployed or tested with real customers. The bundled benchmark is synthetic. Do not present synthetic results as production validation.
+> **Honest status:** This repository contains a runnable application, tests, a synthetic benchmark, deployment assets and operational documentation. It does not mean the application has already been publicly deployed or tested with real customers. The bundled benchmark is synthetic. Do not present synthetic results as production validation.
 
 ## What is included
 
 | Capability | What it does | Where to see it |
 |---|---|---|
 | Evidence register | Records claim, stance, category, source, source type, source reference, observation time, collection method and reliability | Decision Studio |
-| Conflict detection | Flags opposing claims with lexical overlap and forces human review | Decision Studio + evidence graph |
+| Conflict detection | Flags opposing claims using shared claim keys and lexical overlap | Decision Studio + evidence graph |
 | Missing-information checks | Checks required categories, counter-evidence, evidence volume and source diversity | Decision Studio + trace |
 | Confidence system | Shows an explicit heuristic score and each component | Decision Studio + Method & Requirements |
 | Evidence graph | Links evidence nodes to the decision and shows flagged conflict links | Decision Studio + Audit Explorer |
@@ -22,7 +22,7 @@ This build also translates the FlytBase feedback discussed earlier into delivery
 | Outcome feedback | Compares predicted decision with a verified actual outcome | Outcome Learning |
 | Error attribution | Records false positive, false negative or unresolved review | Outcome Learning |
 | Future confidence update | Learns a cautious source-alignment posterior from recorded outcomes | Outcome Learning + next decision trace |
-| Evaluation | Runs eight synthetic acceptance cases and reports decision coverage, selective accuracy, errors and latency | Evaluation Lab |
+| Evaluation | Runs nine synthetic acceptance cases and reports decision coverage, selective accuracy, errors and latency | Evaluation Lab |
 | Monitoring | Displays local metrics, database health and operational events | Monitoring |
 | Operational ownership | CI workflow, backup utility, health check, runbook and incident template | `scripts/` + `docs/` |
 
@@ -30,17 +30,32 @@ This build also translates the FlytBase feedback discussed earlier into delivery
 
 The Decision Studio opens with a **blank case** by default. The vendor rows visible in the sample are synthetic demo data, not fixed application records. To work with your own scenario:
 
-1. Leave **Load sample vendor case (synthetic demo)** switched off.
+1. Leave **Load a synthetic demo case** switched off.
 2. Enter a subject/case ID and the decision question.
 3. In Evidence register, click the add-row control in the table and add as many evidence records as needed. You can edit cells or delete rows. `category` is free text; it is not limited to vendor/identity/compliance labels.
 4. For every row, provide a unique evidence ID, a factual claim, stance (`support`, `oppose`, or `neutral`), category, source, source type, reference/locator, reliability from 0 to 1, and observation/collection details where available.
-5. Expand **Decision policy and review gates**. Set the threshold, minimum confidence, margin, minimum evidence count, counter-evidence rule, required categories and high-impact review flag for your use case. Required categories are comma-separated and must match the category labels used in the evidence table. Leave them blank if no category is mandatory.
+5. Expand **Decision policy and review gates**. Set the threshold, minimum confidence, margin, minimum evidence count, counter-evidence rule, required categories minimum directional sources, critical-evidence policy and high-impact review flag for your use case. Required categories are comma-separated and must match the category labels used in the evidence table. Leave them blank if no category is mandatory.
 6. Select **Evaluate and save audit trace**. Inspect the decision, reasons for human review, evidence graph and JSON trace. The trace is stored in the local SQLite audit store.
 7. Later, use **Outcome Learning** to record an independently verified outcome. Use **Audit Explorer** to revisit the trace and **Monitoring** to inspect local health and events.
 
 You can also import a JSON case or download `trustchain-case-template.json` from the Decision Studio to prepare one outside the app. Switch on the synthetic sample toggle whenever you want to restore the vendor walkthrough. The sample and benchmark cases are intentionally hard-coded fixtures for repeatable demonstrations; they do not constrain the cases you can enter in Decision Studio.
 
 **Important:** the decision labels and stance options are fixed by this prototype's decision model. The evidence content, source names, source references, categories, case subject, question and policy settings are user-provided. The default policy values are starting points and should be configured for the use case; they are not universal rules.
+
+## Critical release blockers
+
+Set **Severity** to low, medium, high or critical in the evidence register.
+Opposing critical evidence triggers **Review** by default even when the score
+is high and the conflict count is zero. The trace lists the evidence IDs and
+the configured gate. **Veto** rejects when a critical opposing item is present.
+The separate high-impact policy takes precedence and requires review.
+The engine also recognizes the reported legacy release-blocker wording when
+severity is omitted. Use an explicit severity for other wording.
+
+Use the same optional **Claim key** on opposing rows about the same assertion.
+The graph shows those flags alongside potential lexical conflicts. Severity
+multiplies decision weights by 0.5, 1, 1.5 or 2 respectively. The audit stores
+both the raw reliability and the weight applied to every record.
 
 ## Quick start (Windows / macOS / Linux)
 
@@ -81,7 +96,7 @@ Open the local address printed by Streamlit (normally `http://localhost:8501`).
 
 ## Recommended 4–5 minute demonstration
 
-1. **Clean approval:** switch on “Load sample vendor case (synthetic demo)”, evaluate it and inspect the confidence components and provenance register.
+1. **Clean approval:** switch on “Load a synthetic demo case”, evaluate it and inspect the confidence components and provenance register.
 2. **Conflict:** add an opposing evidence row with a claim about the same compliance issue. Show the conflict flag and `REVIEW` gate.
 3. **Missing evidence:** remove the financial category and evaluate again. Show the missing-information reason.
 4. **Audit trace:** open the JSON trace and identify the evidence IDs, sources, policy, score components, graph and SHA-256 input hash.
@@ -212,7 +227,7 @@ python -m pytest -q
 python scripts/run_evaluation.py
 ```
 
-The benchmark has eight synthetic cases covering clear decisions, conflict, missing categories, insufficient evidence and low margin. The report is saved to `data/benchmark_report.json`.
+The benchmark has nine synthetic cases covering clear decisions, conflict, missing categories, insufficient evidence low margin and the release blocker. The report is saved to `data/benchmark_report.json`.
 
 Always report:
 
@@ -266,5 +281,4 @@ trustchain-ai-v2/
 ## Transparency note
 
 The decision engine in this build is deterministic Python logic. It does not call Gemini, an LLM, or an external evidence API. Sample data is synthetic. Do not claim autonomous intelligence, semantic contradiction understanding, production deployment, real-user validation or calibrated confidence unless those capabilities are subsequently implemented and evidenced.
-#   T r u s t C h a i n - A I  
- 
+# TrustChain-AI

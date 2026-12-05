@@ -1,7 +1,12 @@
 [server]
 headless = true
 port = 8501
-enableCORS = false
+enableCORS = true
+enableXsrfProtection = true
+maxUploadSize = 1
 
 [browser]
 gatherUsageStats = false
+
+[client]
+showErrorDetails = "none"
