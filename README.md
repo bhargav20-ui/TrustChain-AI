@@ -1,57 +1,43 @@
 # TrustChain AI
 
-TrustChain AI evaluates a decision using evidence and policy, saves the reasoning
-as a machine-readable trace, and uses verified outcomes to adjust later
-confidence scores.
+TrustChain AI is a self-auditing decision engine. It evaluates structured evidence against a policy, returns **APPROVE**, **REJECT**, or **REVIEW**, and records how it reached that result. Verified outcomes update source reliability for future decisions.
 
-## Run
+## Quick start
 
-Use Python 3.11 or newer.
+Requires Python 3.11 or newer. Run from the project directory:
 
-```sh
+```bash
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Open http://localhost:8501. SQLite stores decisions and outcomes locally in
-`data/trustchain.sqlite3`. Set `TRUSTCHAIN_DB` to choose a different path.
+Open [localhost:8501](http://localhost:8501). SQLite stores decisions and outcomes in `data/trustchain.sqlite3`. Set `TRUSTCHAIN_DB` to override the database path.
 
-## Workflow
+## Try the release-blocker example
 
-1. Enter a case and add supporting, opposing or neutral evidence. Record a
-   source and reference for each claim. Use a common topic for claims about
-   the same issue.
-2. Set the required categories and minimums, then evaluate the case. Inspect
-   the score, evidence graph, missing categories, blockers and review reasons.
-3. In **Audit and outcomes**, replay a saved trace or download its JSON.
-4. Record an independently verified outcome and its reference. Inspect the
-   predicted and actual labels, false approvals or rejections, and source
-   alignment. Evaluate another case to see the updated reliability.
+1. In **Decision studio**, select **Load software release example** and click **Evaluate and save**.
+2. The result is **REVIEW**. Integration tests and a rollback drill support releasing, but an unresolved production blocker requires human review. Inspect the blocker, its source reference, and the evidence graph.
+3. In **Audit and outcomes**, select the saved case. Click **Replay decision** to check the saved assessment or **Download audit trace** to inspect its JSON.
+4. Record a verified outcome and its reference. The app compares the actual outcome with the engine’s tentative prediction and records which sources aligned with the result.
 
-The software release example includes an unresolved production blocker.
-Critical opposing evidence requires **REVIEW**, even when the overall vote
-favors approval and no shared-topic conflicts are present.
+For a new case, enter evidence with a claim, topic, category, stance, severity, source, reference, and initial reliability. Use a shared topic for opposing claims about the same issue. Set required categories and evaluation thresholds under **Decision policy**.
 
-## Decision, trace and feedback
+## How it works
 
-- `engine.py` takes structured evidence and computes severity-weighted support
-  and opposition. The confidence score combines the directional margin with
-  average effective reliability.
-- Shared-topic opposing assessments are flagged for inspection. Topic matching
-  uses user-supplied labels. Confidence is heuristic and has no probability
-  calibration.
-- Every decision stores the normalized inputs, history snapshot, scores,
-  policy gates, graph, tentative prediction and checksum. The saved decision
-  can be replayed using the original snapshot.
-- `store.py` records a single verified outcome per case and updates source
-  history in the same SQLite transaction. Attribution measures directional
-  alignment with the outcome. It cannot establish which evidence caused it.
-  Each source starts at its declared reliability, with four prior observations
-  of weight, then incorporates verified source-alignment history.
+| Stage | What TrustChain records or checks |
+| --- | --- |
+| Evidence | Source and reference for each claim, with declared and effective reliability. |
+| Decision | Severity-weighted support and opposition, same-topic conflicts, missing required categories, confidence, and policy gates. Critical opposition triggers **REVIEW**. |
+| Audit | A JSON trace with normalized evidence, scores, review reasons, an evidence graph, source history at decision time, and a checksum. |
+| Outcome | A comparison of the tentative prediction with the verified result, including false approvals or rejections where applicable. Source alignment updates future reliability and can change later confidence scores. |
+
+Confidence combines the decision margin with the average effective reliability of directional evidence. It is a heuristic score. Conflict detection depends on the topics supplied with the evidence, and outcome attribution measures directional agreement rather than causation.
 
 ## Tests
 
-```sh
+```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+
+The tests cover approval, rejection, conflict and missing evidence, critical blockers, duplicate evidence and outcomes, trace integrity, replay, and feedback learning.
