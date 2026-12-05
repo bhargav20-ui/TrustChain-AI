@@ -1,0 +1,10 @@
+{
+  "subject": "Release 2.4",
+  "question": "Is release 2.4 ready for production?",
+  "policy": {"required_categories": ["testing", "operations"]},
+  "evidence": [
+    {"claim": "The integration suite passed.", "topic": "integration", "category": "testing", "source": "CI", "reference": "CI run 902", "stance": "support", "severity": "medium", "reliability": 0.99},
+    {"claim": "The rollback drill completed successfully.", "topic": "rollback", "category": "operations", "source": "Operations", "reference": "Drill 117", "stance": "support", "severity": "medium", "reliability": 0.98},
+    {"claim": "An unresolved critical production-blocking defect exists.", "topic": "data integrity", "category": "testing", "source": "QA", "reference": "DEF-421", "stance": "oppose", "severity": "critical", "reliability": 0.25}
+  ]
+}
