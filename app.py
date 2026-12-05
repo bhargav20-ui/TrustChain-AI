@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import storage
-from engine import evaluate_decision, attribute_outcome, beta_posterior_mean
+from engine import CRITICAL_POLICIES, ENGINE_VERSION, SEVERITY_WEIGHTS, evaluate_decision, attribute_outcome, beta_posterior_mean
 from evaluation import run_benchmark
 
 ROOT = Path(__file__).resolve().parent
@@ -41,7 +41,7 @@ with st.sidebar:
     page = st.radio("Workspace", ["Decision Studio", "Audit Explorer", "Outcome Learning", "Evaluation Lab", "Monitoring", "Method & Requirements"])
     st.divider()
     st.caption("Human-in-the-loop decision support. Never use this prototype as the sole authority for high-impact decisions.")
-    st.caption("Engine v2.0.0 · SQLite audit store")
+    st.caption(f"Engine v{ENGINE_VERSION} · SQLite audit store")
 
 
 def _load_sample() -> dict:
@@ -68,7 +68,7 @@ def _render_graph(trace: dict) -> None:
         if left is not None and right is not None:
             fig.add_trace(go.Scatter(x=[x_positions[left], x_positions[right]], y=[0.85, 0.85], mode="lines",
                                      line=dict(width=3, color="#dc2626", dash="dash"), hoverinfo="text",
-                                     text=[f"Conflict · Jaccard {conflict['similarity']}"] * 2, showlegend=False))
+                                     text=[conflict["reason"]] * 2, showlegend=False))
     for idx, ev in enumerate(evidence):
         color = {"support": "#16a34a", "oppose": "#dc2626", "neutral": "#64748b"}.get(ev["stance"], "#64748b")
         fig.add_trace(go.Scatter(x=[x_positions[idx]], y=[0.85], mode="markers+text",
@@ -85,7 +85,7 @@ def _render_graph(trace: dict) -> None:
                       yaxis=dict(visible=False, range=[-0.55, 1.25]), plot_bgcolor="rgba(0,0,0,0)",
                       paper_bgcolor="rgba(0,0,0,0)")
     st.plotly_chart(fig, use_container_width=True)
-    st.caption("Solid links connect evidence to the decision. Red dashed links indicate lexical conflict flags requiring human inspection.")
+    st.caption("Solid links connect evidence to the decision. Red dashed links indicate potential conflict flags requiring human inspection.")
 
 
 def _show_trace(trace: dict, key_suffix: str = "") -> None:
@@ -102,7 +102,7 @@ def _show_trace(trace: dict, key_suffix: str = "") -> None:
     evidence_rows = []
     for ev in trace["evidence"]:
         evidence_rows.append({
-            "ID": ev["id"], "Stance": ev["stance"], "Category": ev["category"],
+            "ID": ev["id"], "Severity": ev.get("severity", "medium"), "Stance": ev["stance"], "Category": ev["category"],
             "Source": ev["source"], "Source type": ev["source_type"],
             "Reference": ev["source_ref"], "Declared reliability": ev["declared_reliability"],
             "Effective reliability": ev["effective_reliability"], "Observed at": ev["observed_at"],
@@ -147,15 +147,17 @@ if page == "Decision Studio":
 
     st.markdown("#### Evidence register")
     st.caption("Reliability is an initial source-quality estimate between 0 and 1. A source reference can be a document ID, URL, record key or other locator. Category is free text: use consistent labels for evidence that should satisfy the same requirement. Avoid putting secrets or personal data into demo cases.")
-    evidence_columns = ["id", "claim", "stance", "category", "source", "source_type", "source_ref", "reliability", "observed_at", "collection_method", "notes"]
+    evidence_columns = ["id", "claim", "stance", "severity", "claim_key", "category", "source", "source_type", "source_ref", "reliability", "observed_at", "collection_method", "notes"]
     frame = pd.DataFrame(sample.get("evidence", []))
-    for col, default in [("id", ""), ("claim", ""), ("stance", "support"), ("category", "general"), ("source", ""), ("source_type", "user supplied"), ("source_ref", ""), ("reliability", 0.7), ("observed_at", ""), ("collection_method", "manual entry"), ("notes", "")]:
+    for col, default in [("id", ""), ("claim", ""), ("stance", "support"), ("severity", "medium"), ("claim_key", ""), ("category", "general"), ("source", ""), ("source_type", "user supplied"), ("source_ref", ""), ("reliability", 0.7), ("observed_at", ""), ("collection_method", "manual entry"), ("notes", "")]:
         if col not in frame.columns:
             frame[col] = default
     frame = frame[evidence_columns]
     edited = st.data_editor(
         frame, num_rows="dynamic", use_container_width=True, key="evidence_editor",
         column_config={
+            "severity": st.column_config.SelectboxColumn("Severity", options=list(SEVERITY_WEIGHTS), default="medium"),
+            "claim_key": st.column_config.TextColumn("Claim key", help="Use the same key for evidence about the same assertion."),
             "stance": st.column_config.SelectboxColumn("stance", options=["support", "oppose", "neutral"], required=True),
             "reliability": st.column_config.NumberColumn("reliability", min_value=0.0, max_value=1.0, step=0.05, format="%.2f", required=True),
             "category": st.column_config.TextColumn("category", help="Enter any category relevant to this case, e.g. identity, compliance, safety, quality, delivery."),
@@ -163,6 +165,9 @@ if page == "Decision Studio":
     )
     with st.expander("Decision policy and review gates", expanded=False):
         policy_seed = sample.get("policy", {})
+        critical_policy = st.selectbox("Critical opposing evidence", CRITICAL_POLICIES,
+                                       index=CRITICAL_POLICIES.index(policy_seed.get("critical_evidence_policy", "review")),
+                                       help="Review requires human verification. Veto rejects unless high-impact review is enabled.")
         p1, p2, p3 = st.columns(3)
         with p1:
             threshold = st.slider("Approval threshold", -1.0, 1.0, float(policy_seed.get("approval_threshold", 0.12)), 0.02)
@@ -188,7 +193,7 @@ if page == "Decision Studio":
             policy = {"approval_threshold": threshold, "minimum_confidence": min_confidence,
                       "minimum_decision_margin": min_margin, "minimum_evidence_items": int(min_items),
                       "require_counter_evidence": require_counter, "required_categories": required_categories,
-                      "high_impact": high_impact}
+                      "high_impact": high_impact, "critical_evidence_policy": critical_policy}
             trace = evaluate_decision(subject, question, rows, policy, storage.get_source_stats())
             storage.save_decision(trace)
             st.session_state["active_trace"] = trace

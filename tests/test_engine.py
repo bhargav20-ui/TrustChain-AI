@@ -169,3 +169,51 @@ def test_mixed_source_evidence_does_not_get_forced_learning_label():
     feedback = attribute_outcome(trace, "APPROVE")
     mixed = next(x for x in feedback["source_attribution"] if x["source"] == "MixedSource")
     assert mixed["directionally_aligned_with_actual"] is None
+
+
+@pytest.mark.parametrize(("mode", "high_impact", "expected"), [
+    ("review", False, "REVIEW"), ("veto", False, "REJECT"), ("veto", True, "REVIEW"),
+])
+def test_critical_release_blocker_preempts_score(mode, high_impact, expected):
+    evidence = clean_approve_evidence()
+    evidence.append({"id": "B1", "claim": "An unresolved critical production-blocking defect exists.",
+                     "source": "Release audit", "stance": "oppose", "reliability": 0.05})
+    trace = evaluate_decision("Release", "Ship?", evidence, {
+        **BASE_POLICY, "critical_evidence_policy": mode, "high_impact": high_impact,
+    })
+    assert trace["decision"] == expected
+    assert trace["confidence"] > 70
+    assert trace["net_score"] > BASE_POLICY.get("approval_threshold", 0.12)
+    assert trace["conflicts"] == []
+    assert trace["critical_blocker_ids"] == ["B1"]
+    assert trace["evidence"][-1]["severity"] == "critical"
+    if mode == "review":
+        assert any("B1" in reason for reason in trace["review_reasons"])
+
+
+def test_explicit_critical_severity_does_not_depend_on_wording():
+    evidence = clean_approve_evidence()
+    evidence[-1].update(severity="critical", claim="Ticket 822 is still open")
+    trace = evaluate_decision("Release", "Ship?", evidence, BASE_POLICY)
+    assert trace["decision"] == "REVIEW"
+    assert trace["evidence"][-1]["decision_weight"] == 0.7
+
+
+def test_shared_claim_key_flags_lexically_different_claims():
+    evidence = clean_approve_evidence()
+    evidence[0]["claim_key"] = evidence[-1]["claim_key"] = "delivery_status"
+    trace = evaluate_decision("Release", "Ship?", evidence, BASE_POLICY)
+    assert trace["conflicts"][0]["detector"] == "shared_claim_key"
+    assert trace["decision"] == "REVIEW"
+
+
+def test_duplicate_evidence_content_rejected():
+    evidence = clean_approve_evidence()
+    evidence.append({**evidence[0], "id": "duplicate"})
+    with pytest.raises(ValueError, match="Duplicate evidence"):
+        evaluate_decision("Release", "Ship?", evidence, BASE_POLICY)
+
+
+def test_invalid_severity_rejected():
+    with pytest.raises(ValueError, match="severity"):
+        normalize_evidence({"claim": "Test", "source": "QA", "severity": "urgent"})

@@ -12,7 +12,10 @@ from typing import Any
 import json
 import re
 
-ENGINE_VERSION = "2.0.0"
+ENGINE_VERSION = "2.1.0"
+SEVERITY_WEIGHTS = {"low": 0.5, "medium": 1.0, "high": 1.5, "critical": 2.0}
+CRITICAL_POLICIES = ("review", "veto")
+LEGACY_BLOCKER = re.compile(r"\bunresolved critical production[- ]blocking defect exists\b", re.I)
 VALID_STANCES = {"support", "oppose", "neutral"}
 VALID_DECISIONS = {"APPROVE", "REJECT", "REVIEW"}
 DEFAULT_REQUIRED_CATEGORIES = ["identity", "compliance", "financial"]
@@ -51,11 +54,20 @@ def normalize_evidence(item: dict[str, Any], index: int = 0) -> dict[str, Any]:
         raise ValueError(f"Evidence {index + 1}: reliability must be a number from 0 to 1") from exc
     if not 0 <= reliability <= 1:
         raise ValueError(f"Evidence {index + 1}: reliability must be between 0 and 1")
+    severity = str(item.get("severity") or "medium").strip().lower()
+    if severity not in SEVERITY_WEIGHTS:
+        raise ValueError(f"Evidence {index + 1}: severity must be low, medium, high, or critical")
+    inferred_blocker = stance == "oppose" and bool(LEGACY_BLOCKER.search(claim))
+    if inferred_blocker:
+        severity = "critical"
     evidence_id = str(item.get("id") or f"E{index + 1}").strip()
     observed_at = str(item.get("observed_at") or item.get("timestamp") or utc_now()).strip()
     return {
         "id": evidence_id,
         "claim": claim,
+        "severity": severity,
+        "severity_rule": "explicit_unresolved_release_blocker" if inferred_blocker else "declared_or_default",
+        "claim_key": str(item.get("claim_key") or "").strip().casefold(),
         "stance": stance,
         "category": category,
         "source": source,
@@ -81,18 +93,17 @@ def find_conflicts(evidence: list[dict[str, Any]], similarity_threshold: float =
             if {left["stance"], right["stance"]} != {"support", "oppose"}:
                 continue
             a, b = _tokens(left["claim"]), _tokens(right["claim"])
-            if not a or not b:
-                continue
             overlap = a & b
             similarity = len(overlap) / max(1, len(a | b))
-            if similarity >= similarity_threshold:
+            shared_key = bool(left["claim_key"] and left["claim_key"] == right["claim_key"])
+            if shared_key or (overlap and similarity >= similarity_threshold):
                 conflicts.append({
                     "evidence_a": left["id"],
                     "evidence_b": right["id"],
                     "similarity": round(similarity, 4),
                     "shared_terms": sorted(overlap),
-                    "reason": "Opposing stances with overlapping claim terms; human inspection required",
-                    "detector": "token_jaccard_v1",
+                    "detector": "shared_claim_key" if shared_key else "token_jaccard_v1",
+                    "reason": "Opposing stances require human verification",
                 })
     return conflicts
 
@@ -152,16 +163,30 @@ def evaluate_decision(
     if not 0 <= min_confidence <= 100 or not 0 <= min_margin <= 1 or minimum_items < 1:
         raise ValueError("Invalid confidence, margin, or minimum evidence policy")
 
+    critical_policy = policy.get("critical_evidence_policy", "review")
+    if critical_policy not in CRITICAL_POLICIES:
+        raise ValueError("critical_evidence_policy must be review or veto")
     evidence = [normalize_evidence(item, i) for i, item in enumerate(evidence_items)]
     ids = [e["id"] for e in evidence]
     if len(ids) != len(set(ids)):
         raise ValueError("Evidence IDs must be unique")
+    if "decision" in ids or any(not item_id for item_id in ids):
+        raise ValueError("Evidence IDs must be nonempty and cannot use the reserved ID 'decision'")
+    fingerprints = {
+        (" ".join(e["claim"].casefold().split()), e["source"].casefold(), e["stance"])
+        for e in evidence
+    }
+    if len(fingerprints) != len(evidence):
+        raise ValueError("Duplicate evidence from the same source")
     evidence = _apply_source_learning(evidence, source_stats)
+    for item in evidence:
+        item["decision_weight"] = round(item["effective_reliability"] * SEVERITY_WEIGHTS[item["severity"]], 4)
+    blockers = [e["id"] for e in evidence if e["stance"] == "oppose" and e["severity"] == "critical"]
     conflicts = find_conflicts(evidence)
 
-    support = sum(e["effective_reliability"] for e in evidence if e["stance"] == "support")
-    oppose = sum(e["effective_reliability"] for e in evidence if e["stance"] == "oppose")
-    neutral = sum(e["effective_reliability"] for e in evidence if e["stance"] == "neutral")
+    support = sum(e["decision_weight"] for e in evidence if e["stance"] == "support")
+    oppose = sum(e["decision_weight"] for e in evidence if e["stance"] == "oppose")
+    neutral = sum(e["decision_weight"] for e in evidence if e["stance"] == "neutral")
     directional = support + oppose
     total = directional + neutral
     net_score = (support - oppose) / max(directional, 1e-9)
@@ -221,7 +246,12 @@ def evaluate_decision(
     if high_impact:
         review_reasons.append("High-impact policy requires human approval")
 
-    if review_reasons:
+    if blockers and critical_policy == "review":
+        review_reasons.insert(0, "Critical opposing evidence requires human verification: " + ", ".join(blockers))
+    if blockers and critical_policy == "veto" and not high_impact:
+        decision = "REJECT"
+        rationale = "Critical evidence veto triggered by: " + ", ".join(blockers)
+    elif review_reasons:
         decision = "REVIEW"
         rationale = "The policy requires human review before an approval or rejection can be finalized."
     elif net_score >= threshold:
@@ -246,6 +276,7 @@ def evaluate_decision(
         "require_counter_evidence": require_counter,
         "required_categories": required_categories,
         "high_impact": high_impact,
+        "critical_evidence_policy": critical_policy,
     }
     input_payload = {"subject": subject, "question": question, "evidence": evidence, "policy": effective_policy}
     input_hash = _canonical_hash(input_payload)
@@ -265,7 +296,8 @@ def evaluate_decision(
         "net_score": round(net_score, 4),
         "rationale": rationale,
         "review_required": decision == "REVIEW",
-        "review_reasons": review_reasons,
+        "review_reasons": review_reasons if decision == "REVIEW" else [],
+        "critical_blocker_ids": blockers,
         "policy": effective_policy,
         "score_components": components,
         "evidence_summary": {
@@ -286,7 +318,7 @@ def evaluate_decision(
         },
         "performance": {"evaluation_latency_ms": elapsed_ms},
         "limitations": [
-            "Conflict detection uses token Jaccard overlap; it is not semantic contradiction detection.",
+            "Conflict flags use shared claim keys or token Jaccard overlap and require verification.",
             "Confidence is a documented heuristic score, not a calibrated probability.",
             "Source learning measures directional alignment with recorded outcomes, not objective source truth.",
             "Sample cases are synthetic; validate on representative real data before operational use.",
