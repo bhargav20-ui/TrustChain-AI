@@ -1,11 +1,14 @@
 """SQLite persistence with idempotent outcome feedback."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 import sqlite3
 from pathlib import Path
 from typing import Any
+
+from engine import verify_trace
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("TRUSTCHAIN_DB_PATH", str(ROOT / "data" / "trustchain.db")))
@@ -15,13 +18,27 @@ def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA journal_mode = WAL")
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
 
 
+@contextmanager
+def transaction():
+    conn = connect()
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
 def init_db() -> None:
-    with connect() as c:
+    with transaction() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS decisions (
             trace_id TEXT PRIMARY KEY,
@@ -65,7 +82,9 @@ def init_db() -> None:
 
 
 def save_decision(trace: dict[str, Any]) -> None:
-    with connect() as c:
+    if not verify_trace(trace):
+        raise ValueError("Decision trace failed integrity verification")
+    with transaction() as c:
         c.execute(
             "INSERT INTO decisions(trace_id,created_at,subject,decision,confidence,latency_ms,input_hash,trace_json) VALUES(?,?,?,?,?,?,?,?)",
             (trace["trace_id"], trace["created_at"], trace["subject"], trace["decision"], trace["confidence"],
@@ -76,19 +95,24 @@ def save_decision(trace: dict[str, Any]) -> None:
 
 
 def list_decisions(limit: int = 200) -> list[dict[str, Any]]:
-    with connect() as c:
+    with transaction() as c:
         rows = c.execute("SELECT trace_id,created_at,subject,decision,confidence,latency_ms FROM decisions ORDER BY created_at DESC LIMIT ?", (max(1, min(int(limit), 1000)),)).fetchall()
     return [dict(r) for r in rows]
 
 
 def get_decision(trace_id: str) -> dict[str, Any] | None:
-    with connect() as c:
+    with transaction() as c:
         row = c.execute("SELECT trace_json FROM decisions WHERE trace_id=?", (trace_id,)).fetchone()
-    return json.loads(row["trace_json"]) if row else None
+    if not row:
+        return None
+    trace = json.loads(row["trace_json"])
+    if not verify_trace(trace):
+        raise ValueError("Stored decision trace failed integrity verification")
+    return trace
 
 
 def get_outcome(trace_id: str) -> dict[str, Any] | None:
-    with connect() as c:
+    with transaction() as c:
         row = c.execute("SELECT outcome_json FROM outcomes WHERE trace_id=?", (trace_id,)).fetchone()
     return json.loads(row["outcome_json"]) if row else None
 
@@ -101,56 +125,54 @@ def save_outcome(outcome: dict[str, Any]) -> bool:
     trace = get_decision(outcome["trace_id"])
     if not trace:
         raise ValueError("Cannot record feedback: decision trace does not exist")
-    try:
-        with connect() as c:
-            c.execute("INSERT INTO outcomes(trace_id,recorded_at,actual,correct,error_type,outcome_json) VALUES(?,?,?,?,?,?)",
-                      (outcome["trace_id"], outcome["recorded_at"], outcome["actual"],
-                       None if outcome["correct"] is None else int(outcome["correct"]), outcome["error_type"], json.dumps(outcome)))
-            for row in outcome.get("source_attribution", []):
-                if row.get("directionally_aligned_with_actual") is None:
-                    continue  # mixed evidence from a source is not a valid learning label
-                c.execute("INSERT INTO source_feedback(trace_id,source,aligned,recorded_at) VALUES(?,?,?,?)",
-                          (outcome["trace_id"], row["source"], int(row["directionally_aligned_with_actual"]), outcome["recorded_at"]))
-            c.execute("INSERT INTO operational_events(recorded_at,level,event_type,message,details_json) VALUES(?,?,?,?,?)",
-                      (outcome["recorded_at"], "INFO", "outcome_recorded", "Verified outcome recorded and source feedback updated", json.dumps({"trace_id": outcome["trace_id"], "error_type": outcome["error_type"]})))
-        return True
-    except sqlite3.IntegrityError:
-        return False
-
+    with transaction() as c:
+        inserted = c.execute("INSERT INTO outcomes(trace_id,recorded_at,actual,correct,error_type,outcome_json) VALUES(?,?,?,?,?,?) ON CONFLICT(trace_id) DO NOTHING",
+                  (outcome["trace_id"], outcome["recorded_at"], outcome["actual"],
+                   None if outcome["correct"] is None else int(outcome["correct"]), outcome["error_type"], json.dumps(outcome)))
+        if not inserted.rowcount:
+            return False
+        for row in outcome.get("source_attribution", []):
+            if row.get("directionally_aligned_with_actual") is None:
+                continue  # mixed evidence from a source is not a valid learning label
+            c.execute("INSERT INTO source_feedback(trace_id,source,aligned,recorded_at) VALUES(?,?,?,?)",
+                      (outcome["trace_id"], row["source"], int(row["directionally_aligned_with_actual"]), outcome["recorded_at"]))
+        c.execute("INSERT INTO operational_events(recorded_at,level,event_type,message,details_json) VALUES(?,?,?,?,?)",
+                  (outcome["recorded_at"], "INFO", "outcome_recorded", "Verified outcome recorded and source feedback updated", json.dumps({"trace_id": outcome["trace_id"], "error_type": outcome["error_type"]})))
+    return True
 
 def get_source_stats() -> dict[str, dict[str, int]]:
-    with connect() as c:
+    with transaction() as c:
         rows = c.execute("SELECT source, SUM(aligned) AS correct, COUNT(*)-SUM(aligned) AS incorrect FROM source_feedback GROUP BY source").fetchall()
     return {r["source"]: {"correct": int(r["correct"] or 0), "incorrect": int(r["incorrect"] or 0)} for r in rows}
 
 
 def get_source_feedback_rows(limit: int = 200) -> list[dict[str, Any]]:
-    with connect() as c:
+    with transaction() as c:
         rows = c.execute("SELECT trace_id,source,aligned,recorded_at FROM source_feedback ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 
 def list_outcomes(limit: int = 200) -> list[dict[str, Any]]:
-    with connect() as c:
+    with transaction() as c:
         rows = c.execute("SELECT trace_id,recorded_at,actual,correct,error_type FROM outcomes ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 
 def log_event(level: str, event_type: str, message: str, details: dict[str, Any] | None = None) -> None:
     from datetime import datetime, timezone
-    with connect() as c:
+    with transaction() as c:
         c.execute("INSERT INTO operational_events(recorded_at,level,event_type,message,details_json) VALUES(?,?,?,?,?)",
                   (datetime.now(timezone.utc).isoformat(), level.upper(), event_type, message[:500], json.dumps(details or {})))
 
 
 def list_events(limit: int = 100) -> list[dict[str, Any]]:
-    with connect() as c:
+    with transaction() as c:
         rows = c.execute("SELECT recorded_at,level,event_type,message,details_json FROM operational_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [{**dict(r), "details": json.loads(r["details_json"])} for r in rows]
 
 
 def get_metrics() -> dict[str, Any]:
-    with connect() as c:
+    with transaction() as c:
         total = c.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
         reviews = c.execute("SELECT COUNT(*) FROM decisions WHERE decision='REVIEW'").fetchone()[0]
         feedback = c.execute("SELECT COUNT(*) FROM outcomes").fetchone()[0]
@@ -173,7 +195,7 @@ def get_metrics() -> dict[str, Any]:
 
 
 def health_check() -> dict[str, Any]:
-    with connect() as c:
+    with transaction() as c:
         c.execute("SELECT 1").fetchone()
         tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     required = {"decisions", "outcomes", "source_feedback", "operational_events"}

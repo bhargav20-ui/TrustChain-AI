@@ -1,10 +1,13 @@
 {
   "benchmark_name": "TrustChain AI synthetic acceptance benchmark",
   "dataset_type": "synthetic demonstration data; not a real-world validation set",
-  "case_count": 8,
+  "case_count": 9,
   "decided_count": 4,
-  "review_count": 4,
-  "decision_coverage": 0.5,
+  "review_count": 5,
+  "decision_accuracy": 1.0,
+  "review_rate": 0.5555555555555556,
+  "unexpected_finalizations": 0,
+  "decision_coverage": 0.4444444444444444,
   "selective_accuracy": 1.0,
   "precision_approve": 1.0,
   "recall_approve": 1.0,
@@ -12,7 +15,7 @@
   "true_reject": 2,
   "false_positive": 0,
   "false_negative": 0,
-  "mean_latency_ms": 0.176875,
+  "mean_latency_ms": 0.14766666666666667,
   "results": [
     {
       "case_id": "TC-B01-CLEAR-APPROVE",
@@ -22,7 +25,7 @@
       "correct": true,
       "review": false,
       "review_reasons": [],
-      "latency_ms": 0.305
+      "latency_ms": 0.246
     },
     {
       "case_id": "TC-B02-CLEAR-REJECT",
@@ -32,47 +35,47 @@
       "correct": true,
       "review": false,
       "review_reasons": [],
-      "latency_ms": 0.481
+      "latency_ms": 0.131
     },
     {
       "case_id": "TC-B03-CONFLICT",
       "expected": "REVIEW",
       "predicted": "REVIEW",
       "confidence": 71.4,
-      "correct": null,
+      "correct": true,
       "review": true,
       "review_reasons": [
         "Conflicting evidence detected",
         "Conflicting evidence requires human inspection"
       ],
-      "latency_ms": 0.114
+      "latency_ms": 0.104
     },
     {
       "case_id": "TC-B04-MISSING-CATEGORY",
       "expected": "REVIEW",
       "predicted": "REVIEW",
       "confidence": 79.59,
-      "correct": null,
+      "correct": true,
       "review": true,
       "review_reasons": [
         "Missing required evidence categories: compliance"
       ],
-      "latency_ms": 0.173
+      "latency_ms": 0.088
     },
     {
       "case_id": "TC-B05-THIN-EVIDENCE",
       "expected": "REVIEW",
       "predicted": "REVIEW",
       "confidence": 61.08,
-      "correct": null,
+      "correct": true,
       "review": true,
       "review_reasons": [
         "No counter-evidence supplied",
         "Only 1 evidence item(s); policy requires at least 3",
         "Missing required evidence categories: compliance, financial",
-        "Fewer than two independent directional sources supplied"
+        "Only 1 directional source(s); policy requires at least 2"
       ],
-      "latency_ms": 0.042
+      "latency_ms": 0.04
     },
     {
       "case_id": "TC-B06-CLEAR-APPROVE-2",
@@ -82,7 +85,7 @@
       "correct": true,
       "review": false,
       "review_reasons": [],
-      "latency_ms": 0.127
+      "latency_ms": 0.208
     },
     {
       "case_id": "TC-B07-CLEAR-REJECT-2",
@@ -92,20 +95,32 @@
       "correct": true,
       "review": false,
       "review_reasons": [],
-      "latency_ms": 0.082
+      "latency_ms": 0.103
     },
     {
       "case_id": "TC-B08-LOW-MARGIN",
       "expected": "REVIEW",
       "predicted": "REVIEW",
       "confidence": 65.65,
-      "correct": null,
+      "correct": true,
       "review": true,
       "review_reasons": [
         "Decision margin 0.04 is below policy minimum 0.20"
       ],
-      "latency_ms": 0.091
+      "latency_ms": 0.106
+    },
+    {
+      "case_id": "TC-B09-CRITICAL-RELEASE-BLOCKER",
+      "expected": "REVIEW",
+      "predicted": "REVIEW",
+      "confidence": 92.47,
+      "correct": true,
+      "review": true,
+      "review_reasons": [
+        "Critical opposing evidence requires human verification: BLOCKER-QA"
+      ],
+      "latency_ms": 0.303
     }
   ],
-  "interpretation": "Accuracy is calculated only for non-REVIEW decisions. Decision coverage is reported separately so abstentions are not hidden."
+  "interpretation": "Decision accuracy matches all three policy labels. Selective accuracy measures correct decisions among finalized cases. Approve recall includes abstentions on expected approvals."
 }

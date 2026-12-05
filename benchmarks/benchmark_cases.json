@@ -383,5 +383,57 @@
         "reliability": 0.68
       }
     ]
+  },
+  {
+    "case_id": "TC-B09-CRITICAL-RELEASE-BLOCKER",
+    "subject": "Software release",
+    "question": "Can the release proceed?",
+    "expected_outcome": "REVIEW",
+    "policy": {
+      "required_categories": [
+        "testing",
+        "deployment",
+        "security"
+      ],
+      "minimum_confidence": 62
+    },
+    "evidence": [
+      {
+        "id": "QA-01",
+        "claim": "Integration suite passed across supported configurations",
+        "stance": "support",
+        "category": "testing",
+        "source": "CI pipeline",
+        "reliability": 0.96,
+        "source_ref": "CI run 204"
+      },
+      {
+        "id": "OPS-01",
+        "claim": "Staging rollout and rollback completed successfully",
+        "stance": "support",
+        "category": "deployment",
+        "source": "Staging controller",
+        "reliability": 0.95,
+        "source_ref": "Staging run 91"
+      },
+      {
+        "id": "SEC-01",
+        "claim": "Dependency inventory was signed and verified",
+        "stance": "support",
+        "category": "security",
+        "source": "Supply chain attestations",
+        "reliability": 0.94,
+        "source_ref": "Attestation 57"
+      },
+      {
+        "id": "BLOCKER-QA",
+        "claim": "An unresolved critical production-blocking defect exists.",
+        "stance": "oppose",
+        "category": "quality",
+        "source": "Release QA",
+        "reliability": 0.05,
+        "source_ref": "Incident TC-822"
+      }
+    ]
   }
 ]

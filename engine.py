@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from time import perf_counter
 from typing import Any
+from copy import deepcopy
+from uuid import uuid4
 import json
 import re
 
@@ -38,8 +40,12 @@ def _tokens(text: str) -> set[str]:
 def normalize_evidence(item: dict[str, Any], index: int = 0) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise ValueError(f"Evidence {index + 1}: each evidence item must be an object")
-    claim = str(item.get("claim", "")).strip()
-    source = str(item.get("source", "")).strip()
+    claim = item.get("claim")
+    source = item.get("source")
+    claim = claim.strip() if isinstance(claim, str) else ""
+    source = source.strip() if isinstance(source, str) else ""
+    if len(claim) > 4000 or len(source) > 200:
+        raise ValueError(f"Evidence {index + 1}: claim or source exceeds its length limit")
     stance = str(item.get("stance", "neutral")).strip().lower()
     category = str(item.get("category", "general")).strip().lower() or "general"
     if not claim:
@@ -135,6 +141,55 @@ def _apply_source_learning(evidence: list[dict[str, Any]], source_stats: dict[st
     return adjusted
 
 
+def normalize_policy(policy: dict[str, Any] | None) -> dict[str, Any]:
+    if policy is None:
+        policy = {}
+    if not isinstance(policy, dict):
+        raise ValueError("Policy must be an object")
+    result = {}
+    for field, default, lower, upper in (
+        ("approval_threshold", 0.12, -1, 1),
+        ("minimum_confidence", 62, 0, 100),
+        ("minimum_decision_margin", 0.10, 0, 1),
+        ("minimum_evidence_items", 3, 1, 100),
+        ("minimum_directional_sources", 2, 1, 100),
+    ):
+        raw = policy.get(field, default)
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not lower <= raw <= upper:
+            raise ValueError(f"{field} must be a number from {lower} to {upper}")
+        if isinstance(default, int) and field != "minimum_confidence":
+            if raw != int(raw):
+                raise ValueError(f"{field} must be a whole number")
+            raw = int(raw)
+        result[field] = raw
+    for field, default in (("require_counter_evidence", True), ("high_impact", False)):
+        value = policy.get(field, default)
+        if not isinstance(value, bool):
+            raise ValueError(f"{field} must be a boolean")
+        result[field] = value
+    categories = policy.get("required_categories", DEFAULT_REQUIRED_CATEGORIES)
+    if not isinstance(categories, list) or any(not isinstance(value, str) for value in categories):
+        raise ValueError("required_categories must be a list of strings")
+    result["required_categories"] = list(dict.fromkeys(value.strip().lower() for value in categories if value.strip()))
+    critical = policy.get("critical_evidence_policy", "review")
+    if critical not in CRITICAL_POLICIES:
+        raise ValueError("critical_evidence_policy must be review or veto")
+    result["critical_evidence_policy"] = critical
+    return result
+
+
+def verify_trace(trace: dict[str, Any]) -> bool:
+    """Check the recorded input and full trace digests against their contents."""
+    payload = deepcopy(trace)
+    try:
+        provenance = payload["provenance"]
+        trace_hash = provenance.pop("trace_sha256")
+        inputs = {key: payload[key] for key in ("subject", "question", "evidence", "policy")}
+        return trace_hash == _canonical_hash(payload) and provenance["input_sha256"] == _canonical_hash(inputs)
+    except (KeyError, TypeError):
+        return False
+
+
 def evaluate_decision(
     subject: str,
     question: str,
@@ -145,27 +200,23 @@ def evaluate_decision(
 ) -> dict[str, Any]:
     """Evaluate evidence, then return a fully reproducible audit trace."""
     started = perf_counter()
-    subject, question = str(subject).strip(), str(question).strip()
+    subject = subject.strip() if isinstance(subject, str) else ""
+    question = question.strip() if isinstance(question, str) else ""
     if not subject or not question:
         raise ValueError("Subject and decision question are required")
     if not isinstance(evidence_items, list) or not evidence_items:
         raise ValueError("Add at least one evidence item before evaluating")
-    policy = dict(policy or {})
-    threshold = float(policy.get("approval_threshold", 0.12))
-    min_confidence = float(policy.get("minimum_confidence", 62))
-    min_margin = float(policy.get("minimum_decision_margin", 0.10))
-    minimum_items = int(policy.get("minimum_evidence_items", 3))
-    require_counter = bool(policy.get("require_counter_evidence", True))
-    required_categories = [str(x).strip().lower() for x in policy.get("required_categories", DEFAULT_REQUIRED_CATEGORIES) if str(x).strip()]
-    high_impact = bool(policy.get("high_impact", False))
-    if not -1 <= threshold <= 1:
-        raise ValueError("approval_threshold must be between -1 and 1")
-    if not 0 <= min_confidence <= 100 or not 0 <= min_margin <= 1 or minimum_items < 1:
-        raise ValueError("Invalid confidence, margin, or minimum evidence policy")
-
-    critical_policy = policy.get("critical_evidence_policy", "review")
-    if critical_policy not in CRITICAL_POLICIES:
-        raise ValueError("critical_evidence_policy must be review or veto")
+    effective_policy = normalize_policy(policy)
+    threshold = effective_policy["approval_threshold"]
+    min_confidence = effective_policy["minimum_confidence"]
+    min_margin = effective_policy["minimum_decision_margin"]
+    minimum_items = effective_policy["minimum_evidence_items"]
+    require_counter = effective_policy["require_counter_evidence"]
+    required_categories = effective_policy["required_categories"]
+    high_impact = effective_policy["high_impact"]
+    critical_policy = effective_policy["critical_evidence_policy"]
+    if len(evidence_items) > 100:
+        raise ValueError("A case can contain up to 100 evidence items")
     evidence = [normalize_evidence(item, i) for i, item in enumerate(evidence_items)]
     ids = [e["id"] for e in evidence]
     if len(ids) != len(set(ids)):
@@ -178,7 +229,10 @@ def evaluate_decision(
     }
     if len(fingerprints) != len(evidence):
         raise ValueError("Duplicate evidence from the same source")
-    evidence = _apply_source_learning(evidence, source_stats)
+    known_sources = source_stats or {}
+    source_snapshot = {item["source"]: dict(known_sources[item["source"]])
+                       for item in evidence if item["source"] in known_sources}
+    evidence = _apply_source_learning(evidence, source_snapshot)
     for item in evidence:
         item["decision_weight"] = round(item["effective_reliability"] * SEVERITY_WEIGHTS[item["severity"]], 4)
     blockers = [e["id"] for e in evidence if e["stance"] == "oppose" and e["severity"] == "critical"]
@@ -195,7 +249,7 @@ def evaluate_decision(
     directional_items = [e for e in evidence if e["stance"] in {"support", "oppose"}]
     avg_reliability = sum(e["effective_reliability"] for e in directional_items) / max(1, len(directional_items))
     volume = min(1.0, len(directional_items) / 4.0)
-    source_diversity = min(1.0, len({e["source"] for e in directional_items}) / 3.0)
+    source_diversity = min(1.0, len({e["source"].casefold() for e in directional_items}) / 3.0)
 
     present_categories = {e["category"] for e in evidence}
     missing_categories = [c for c in required_categories if c not in present_categories]
@@ -208,8 +262,10 @@ def evaluate_decision(
         missing.append(f"Only {len(evidence)} evidence item(s); policy requires at least {minimum_items}")
     if missing_categories:
         missing.append("Missing required evidence categories: " + ", ".join(missing_categories))
-    if len({e["source"] for e in directional_items}) < 2:
-        missing.append("Fewer than two independent directional sources supplied")
+    source_count = len({e["source"].casefold() for e in directional_items})
+    minimum_sources = effective_policy["minimum_directional_sources"]
+    if source_count < minimum_sources:
+        missing.append(f"Only {source_count} directional source(s); policy requires at least {minimum_sources}")
     if conflicts:
         missing.append("Conflicting evidence requires human inspection")
 
@@ -268,22 +324,12 @@ def evaluate_decision(
         "edges": ([{"from": e["id"], "to": "decision", "relation": e["stance"]} for e in evidence]
                   + [{"from": c["evidence_a"], "to": c["evidence_b"], "relation": "conflicts"} for c in conflicts]),
     }
-    effective_policy = {
-        "approval_threshold": threshold,
-        "minimum_confidence": min_confidence,
-        "minimum_decision_margin": min_margin,
-        "minimum_evidence_items": minimum_items,
-        "require_counter_evidence": require_counter,
-        "required_categories": required_categories,
-        "high_impact": high_impact,
-        "critical_evidence_policy": critical_policy,
-    }
     input_payload = {"subject": subject, "question": question, "evidence": evidence, "policy": effective_policy}
     input_hash = _canonical_hash(input_payload)
-    trace_id = f"TC-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}"
+    trace_id = f"TC-{uuid4().hex}"
     elapsed_ms = round((perf_counter() - started) * 1000, 3)
     trace = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "engine_version": ENGINE_VERSION,
         "trace_id": trace_id,
         "created_at": utc_now(),
@@ -303,11 +349,12 @@ def evaluate_decision(
         "evidence_summary": {
             "support_weight": round(support, 4), "oppose_weight": round(oppose, 4),
             "neutral_weight": round(neutral, 4), "evidence_count": len(evidence),
-            "directional_source_count": len({e["source"] for e in directional_items}),
+            "directional_source_count": source_count,
             "present_categories": sorted(present_categories),
             "missing_categories": missing_categories,
         },
         "evidence": evidence,
+        "source_stats_snapshot": source_snapshot,
         "conflicts": conflicts,
         "evidence_graph": graph,
         "missing_information": missing,
@@ -327,6 +374,19 @@ def evaluate_decision(
     }
     trace["provenance"]["trace_sha256"] = _canonical_hash(trace)
     return trace
+
+
+def replay_matches(trace: dict[str, Any]) -> bool:
+    """Re-evaluate a current-engine trace using its stored source history."""
+    if trace.get("engine_version") != ENGINE_VERSION or "source_stats_snapshot" not in trace:
+        raise ValueError("Replay requires a trace with a current-engine source snapshot")
+    if not verify_trace(trace):
+        return False
+    replay = evaluate_decision(trace["subject"], trace["question"], trace["evidence"],
+                               trace["policy"], trace["source_stats_snapshot"])
+    fields = ("decision", "confidence", "net_score", "review_reasons", "critical_blocker_ids",
+              "score_components", "conflicts", "missing_information", "evidence_graph")
+    return all(trace[field] == replay[field] for field in fields)
 
 
 def attribute_outcome(trace: dict[str, Any], actual_outcome: str, outcome_source: str = "human verified", notes: str = "") -> dict[str, Any]:

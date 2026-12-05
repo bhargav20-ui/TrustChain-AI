@@ -29,10 +29,12 @@ def run_benchmark(cases: list[dict[str, Any]] | None = None) -> dict[str, Any]:
             case.get("policy", {}), actor="benchmark_runner",
         )
         expected = case["expected_outcome"]
+        if expected not in {"APPROVE", "REJECT", "REVIEW"}:
+            raise ValueError("Expected decision must be APPROVE, REJECT, or REVIEW")
         predicted = trace["decision"]
         rows.append({
             "case_id": case["case_id"], "expected": expected, "predicted": predicted,
-            "confidence": trace["confidence"], "correct": predicted == expected if predicted != "REVIEW" else None,
+            "confidence": trace["confidence"], "correct": predicted == expected,
             "review": predicted == "REVIEW", "review_reasons": trace["review_reasons"],
             "latency_ms": trace["performance"]["evaluation_latency_ms"],
         })
@@ -48,12 +50,15 @@ def run_benchmark(cases: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         "case_count": total,
         "decided_count": len(decided),
         "review_count": total - len(decided),
+        "decision_accuracy": _safe_div(sum(r["correct"] for r in rows), total),
+        "review_rate": _safe_div(total - len(decided), total),
+        "unexpected_finalizations": sum(r["expected"] == "REVIEW" for r in decided),
         "decision_coverage": _safe_div(len(decided), total),
         "selective_accuracy": _safe_div(tp + tn, len(decided)),
-        "precision_approve": _safe_div(tp, tp + fp),
-        "recall_approve": _safe_div(tp, tp + fn),
+        "precision_approve": _safe_div(tp, sum(r["predicted"] == "APPROVE" for r in rows)),
+        "recall_approve": _safe_div(tp, sum(r["expected"] == "APPROVE" for r in rows)),
         "true_approve": tp, "true_reject": tn, "false_positive": fp, "false_negative": fn,
         "mean_latency_ms": sum(r["latency_ms"] for r in rows) / max(1, total),
         "results": rows,
-        "interpretation": "Accuracy is calculated only for non-REVIEW decisions. Decision coverage is reported separately so abstentions are not hidden.",
+        "interpretation": "Decision accuracy matches all three policy labels. Selective accuracy measures correct decisions among finalized cases. Approve recall includes abstentions on expected approvals.",
     }

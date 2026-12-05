@@ -217,3 +217,47 @@ def test_duplicate_evidence_content_rejected():
 def test_invalid_severity_rejected():
     with pytest.raises(ValueError, match="severity"):
         normalize_evidence({"claim": "Test", "source": "QA", "severity": "urgent"})
+
+
+@pytest.mark.parametrize("policy", [
+    {"high_impact": "false"}, {"required_categories": "quality"},
+    {"minimum_evidence_items": 2.5}, {"minimum_confidence": float("nan")},
+    {"critical_evidence_policy": "allow"},
+])
+def test_invalid_policy_is_rejected(policy):
+    with pytest.raises(ValueError):
+        evaluate_decision("Release", "Ship?", clean_approve_evidence(), policy)
+
+
+def test_low_confidence_and_insufficient_evidence_are_explained():
+    trace = evaluate_decision("Release", "Ship?", clean_approve_evidence()[:1],
+                              {**BASE_POLICY, "minimum_confidence": 100})
+    assert trace["decision"] == "REVIEW"
+    assert any("below policy minimum" in reason for reason in trace["review_reasons"])
+    assert any("evidence item(s)" in reason for reason in trace["missing_information"])
+
+
+def test_trace_validation_detects_content_changes():
+    from engine import verify_trace
+
+    trace = evaluate_decision("Release", "Ship?", clean_approve_evidence(), BASE_POLICY)
+    assert verify_trace(trace)
+    trace["evidence"][0]["severity"] = "critical"
+    assert not verify_trace(trace)
+
+
+def test_bundled_benchmark_meets_expected_policy_labels():
+    from evaluation import run_benchmark
+
+    report = run_benchmark()
+    assert report["decision_accuracy"] == 1.0
+    assert report["unexpected_finalizations"] == 0
+    assert report["false_positive"] == report["false_negative"] == 0
+
+
+def test_replay_uses_saved_source_history():
+    from engine import replay_matches
+
+    trace = evaluate_decision("Release", "Ship?", clean_approve_evidence(), BASE_POLICY,
+                              {"Registry": {"correct": 2, "incorrect": 8}})
+    assert replay_matches(trace)
