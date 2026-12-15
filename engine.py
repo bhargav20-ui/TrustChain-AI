@@ -2,6 +2,7 @@
 from collections import Counter
 from hashlib import sha256
 from itertools import combinations
+import re
 import json
 from uuid import uuid4
 
@@ -47,6 +48,18 @@ def normalize_policy(policy):
     return policy
 
 
+def explicit_blocker(claim):
+    """Conservative escalation for unresolved release blockers. Never reduce supplied severity."""
+    for sentence in re.split(r"[.!?;\n]", claim.casefold()):
+        if re.search(r"\b(no|not|without|never|resolved|fixed|closed)\b", sentence):
+            continue
+        if (re.search(r"\b(critical|p0|sev[- ]?1)\b", sentence)
+                and re.search(r"\b(unresolved|open|outstanding|active)\b", sentence)
+                and re.search(r"\b(blocker|blocking|blocks?|defect|bug|incident)\b", sentence)):
+            return True
+    return False
+
+
 def assess(case, history=None):
     if not isinstance(case, dict):
         raise ValueError("Case must be an object.")
@@ -71,7 +84,7 @@ def assess(case, history=None):
         severity = record.get("severity", "medium")
         if stance not in ("support", "oppose", "neutral") or severity not in tuple(SEVERITIES):
             raise ValueError("Invalid stance or severity.")
-        if stance == "oppose" and "unresolved critical production-blocking defect exists" in claim.casefold():
+        if stance == "oppose" and explicit_blocker(claim):
             severity = "critical"
         reliability = fraction(record.get("reliability"), "Source reliability")
         key = source.casefold()

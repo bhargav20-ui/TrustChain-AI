@@ -1,3 +1,5 @@
+import os
+import tempfile
 import json
 from pathlib import Path
 import sqlite3
@@ -108,6 +110,11 @@ def archive():
 
 
 try:
+    if os.getenv("TRUSTCHAIN_DEMO") == "1":
+        if "_sandbox" not in st.session_state:
+            st.session_state["_sandbox"] = tempfile.TemporaryDirectory(prefix="trustchain-")
+        store.session_db.set(Path(st.session_state["_sandbox"].name) / "audit.sqlite3")
+        st.info("Personal demo session · Use sample evidence only. Download your audit before leaving. Reloading may reset the session.")
     store.initialize()
     st.sidebar.title("TrustChain AI")
     page = st.sidebar.radio("Workspace", ["Decision studio", "Audit and outcomes"])

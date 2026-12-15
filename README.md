@@ -41,3 +41,7 @@ python -m pytest -q
 ```
 
 The tests cover approval, rejection, conflict and missing evidence, critical blockers, duplicate evidence and outcomes, trace integrity, replay, and feedback learning.
+
+## Isolated public demos
+
+Set TRUSTCHAIN_DEMO=1 to keep cases and outcome feedback in a temporary SQLite database per Streamlit session. Use synthetic records only. A reload may start a new session. Local installs retain the existing persistent database by default.

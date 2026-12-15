@@ -1,5 +1,6 @@
 """SQLite storage and atomic feedback recording."""
 from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 import os
 from pathlib import Path
@@ -8,9 +9,12 @@ import sqlite3
 from engine import compare, create_trace, verify
 
 
+session_db = ContextVar("session_db", default=None)
+
+
 @contextmanager
 def connect():
-    path = Path(os.environ.get("TRUSTCHAIN_DB", "data/trustchain.sqlite3"))
+    path = session_db.get() or Path(os.environ.get("TRUSTCHAIN_DB", "data/trustchain.sqlite3"))
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
