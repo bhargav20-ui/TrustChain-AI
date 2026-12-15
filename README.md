@@ -41,3 +41,10 @@ python -m pytest -q
 ```
 
 The tests cover approval, rejection, conflict and missing evidence, critical blockers, duplicate evidence and outcomes, trace integrity, replay, and feedback learning.
+
+
+## Deployment and privacy boundary
+
+TrustChain AI is currently a local/single-workspace demonstration. The Streamlit interface reads and writes a shared SQLite database and does not implement user authentication or per-user record isolation. Do not deploy it as a public multi-user service or store confidential decision evidence until authentication, authorization, tenant isolation, retention controls, and a production database have been implemented. A public Streamlit deployment would otherwise allow visitors to view and create records in the shared workspace.
+
+The deterministic assessment engine can be tested without an external model API. The current interface and evidence-entry workflow are intended for controlled demonstrations, not autonomous high-impact decision making. Keep a human reviewer responsible for final decisions.
